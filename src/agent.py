@@ -69,10 +69,19 @@ TOOL_DEFINITIONS = [
 ]
 
 
+FALLBACK_MODELS = ["gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-flash-latest"]
+
+
 class GeminiNorthwindAgent:
     def __init__(self, api_key: Optional[str] = None, model: Optional[str] = None):
         self.api_key = api_key or os.getenv("GEMINI_API_KEY")
-        self.model = model or os.getenv("GEMINI_MODEL", "gemini-1.5-flash")
+        selected_model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+        
+        # Automatically upgrade deprecated 1.5 models to active 3.5 series
+        if "1.5" in selected_model or not selected_model:
+            selected_model = "gemini-3.5-flash"
+            
+        self.model = selected_model
         self.chat_history: List[Dict[str, Any]] = []
 
     def is_configured(self) -> bool:
@@ -91,32 +100,44 @@ class GeminiNorthwindAgent:
             return {"status": "error", "message": f"Ferramenta desconhecida: {func_name}"}
 
     def _send_gemini_request(self, contents: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """Sends HTTP request to Gemini REST API."""
-        url = f"{BASE_API_URL}/{self.model}:generateContent?key={self.api_key}"
-        payload = {
-            "contents": contents,
-            "systemInstruction": {
-                "parts": [{"text": SYSTEM_INSTRUCTION}]
-            },
-            "tools": [{"functionDeclarations": TOOL_DEFINITIONS}],
-            "generationConfig": {
-                "temperature": 0.2,
-                "maxOutputTokens": 2048
+        """Sends HTTP request to Gemini REST API with automatic model fallback."""
+        models_to_try = [self.model] + [m for m in FALLBACK_MODELS if m != self.model]
+        last_error = None
+
+        for current_model in models_to_try:
+            url = f"{BASE_API_URL}/{current_model}:generateContent?key={self.api_key}"
+            payload = {
+                "contents": contents,
+                "systemInstruction": {
+                    "parts": [{"text": SYSTEM_INSTRUCTION}]
+                },
+                "tools": [{"functionDeclarations": TOOL_DEFINITIONS}],
+                "generationConfig": {
+                    "temperature": 0.2,
+                    "maxOutputTokens": 2048
+                }
             }
-        }
 
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"}
-        )
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"}
+            )
 
-        try:
-            with urllib.request.urlopen(req, timeout=30) as response:
-                return json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            err_body = e.read().decode("utf-8")
-            raise RuntimeError(f"Erro na API do Google Gemini (Status {e.code}): {err_body}")
+            try:
+                with urllib.request.urlopen(req, timeout=30) as response:
+                    data = json.loads(response.read().decode("utf-8"))
+                    self.model = current_model  # persist successful model
+                    return data
+            except urllib.error.HTTPError as e:
+                err_body = e.read().decode("utf-8")
+                last_error = f"Erro na API do Google Gemini ({current_model} - Status {e.code}): {err_body}"
+                # If model is deprecated (404) or busy (503), try next fallback model
+                if e.code in (404, 503):
+                    continue
+                raise RuntimeError(last_error)
+
+        raise RuntimeError(last_error or "Não foi possível conectar com nenhum modelo disponível.")
 
     def ask(self, user_message: str) -> str:
         """
