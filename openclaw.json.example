@@ -1,0 +1,43 @@
+{
+  "$schema": "https://openclaw.ai/schemas/config.json",
+  "gateway": {
+    "port": 18789,
+    "host": "127.0.0.1",
+    "auth": {
+      "mode": "token"
+    }
+  },
+  "models": {
+    "default": "gemini-1.5-flash",
+    "providers": {
+      "google": {
+        "apiKey": "${GEMINI_API_KEY}"
+      }
+    }
+  },
+  "channels": {
+    "telegram": {
+      "enabled": true,
+      "botToken": "${TELEGRAM_BOT_TOKEN}",
+      "allowDirectMessages": true,
+      "allowGroups": false,
+      "systemPromptAddition": "You have access to the Northwind Trading Co. Business Intelligence skill. Use it proactively to answer business questions."
+    }
+  },
+  "skills": {
+    "directories": [
+      "./skills"
+    ],
+    "enabled": [
+      "northwind-bi"
+    ]
+  },
+  "tools": {
+    "exec": {
+      "enabled": true,
+      "allowedCommands": [
+        "python3"
+      ]
+    }
+  }
+}
