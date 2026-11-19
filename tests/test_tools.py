@@ -5,6 +5,7 @@ Can be executed with: python3 -m unittest tests/test_tools.py
 
 import unittest
 from src.database import db
+from src.agent import GeminiNorthwindAgent
 from src.tools import (
     validate_safe_sql,
     execute_sql,
@@ -83,6 +84,40 @@ class TestNorthwindSecurityAndTools(unittest.TestCase):
         self.assertTrue(formatted.startswith("```"))
         self.assertTrue(formatted.endswith("```"))
         self.assertIn("Chai", formatted)
+
+    def test_harness_model_routing_and_session_isolation(self):
+        """Verifies Agente Orquestrador routing matrix and chat_id memory isolation."""
+        agent = GeminiNorthwindAgent(api_key="")
+
+        # Level 0 (Zero-LLM)
+        tier0, plan0 = agent.classify_and_plan("/kpi", chat_id="chat_101")
+        self.assertEqual(tier0, "ZERO_LLM")
+        self.assertEqual(plan0["plano_execucao"][0]["modelo_selecionado"], "deterministic-template")
+
+        # Level Low (Downgrade by Default -> gemini-4-hydrogen)
+        tier_low, plan_low = agent.classify_and_plan("Liste os produtos em estoque", chat_id="chat_101")
+        self.assertEqual(tier_low, "LOW")
+        self.assertEqual(plan_low["plano_execucao"][0]["modelo_selecionado"], "gemini-4-hydrogen")
+
+        # Level Medium (Analytical JOIN -> gemini-4-neon)
+        tier_med, plan_med = agent.classify_and_plan("Quais os top 5 clientes por faturamento?", chat_id="chat_202")
+        self.assertEqual(tier_med, "MEDIUM")
+        self.assertEqual(plan_med["plano_execucao"][0]["modelo_selecionado"], "gemini-4-neon")
+
+        # Level High (Strategic root-cause -> gemini-4-argon)
+        tier_high, plan_high = agent.classify_and_plan("Por que houve anomalia na margem anual?", chat_id="chat_303")
+        self.assertEqual(tier_high, "HIGH")
+        self.assertEqual(plan_high["plano_execucao"][0]["modelo_selecionado"], "gemini-4-argon")
+
+        # Verify chat_id isolation
+        self.assertEqual(agent.get_last_routing_plan("chat_101")["plano_execucao"][0]["tier"], "LOW")
+        self.assertEqual(agent.get_last_routing_plan("chat_202")["plano_execucao"][0]["tier"], "MEDIUM")
+        self.assertEqual(agent.get_last_routing_plan("chat_303")["plano_execucao"][0]["tier"], "HIGH")
+
+        # Verify post-tool hint injection
+        tool_res = agent._execute_tool_call("execute_sql", {"query": "SELECT CategoryID, CategoryName FROM Categories LIMIT 2;"})
+        self.assertEqual(tool_res["status"], "success")
+        self.assertIn("_harness_hint", tool_res)
 
 
 if __name__ == "__main__":

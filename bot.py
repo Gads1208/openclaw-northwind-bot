@@ -76,8 +76,9 @@ def handle_start_command() -> str:
         "Sou seu consultor sênior de Business Intelligence da *Northwind Trading Co.*, "
         "equipado com IA autônoma para responder dúvidas de negócios, faturamento, estoque e clientes.\n\n"
         "💡 *Comandos Rápidos:*\n"
-        "• `/kpi` - Painel Executivo com métricas gerais de receita e pedidos.\n"
-        "• `/schema` - Visualizar tabelas disponíveis no banco Northwind.\n"
+        "• `/kpi` - Painel Executivo com métricas gerais de receita e pedidos (Zero-LLM).\n"
+        "• `/schema` - Visualizar tabelas disponíveis no banco Northwind (Zero-LLM).\n"
+        "• `/harness` - Exibir o Plano de Roteamento JSON (Gemini 4 Tier + FinOps) da última pergunta.\n"
         "• `/ajuda` - Sugestões de perguntas estratégicas.\n\n"
         "💬 *Experimente me perguntar algo como:*\n"
         "• _\"Quais são os 5 clientes que mais compraram?\"_\n"
@@ -136,11 +137,20 @@ def run_telegram_bot():
     print("══════════════════════════════════════════════════════\n")
 
     offset = None
+    processed_update_ids = set()
     while True:
         try:
             updates = get_telegram_updates(token, offset=offset)
             for update in updates:
-                offset = update["update_id"] + 1
+                upd_id = update["update_id"]
+                offset = upd_id + 1
+                # Deduplication guard (Section 4 & 15 of arquitetura-minima-de-um-agente.md)
+                if upd_id in processed_update_ids:
+                    continue
+                processed_update_ids.add(upd_id)
+                if len(processed_update_ids) > 2000:
+                    processed_update_ids.clear()
+
                 msg = update.get("message", {})
                 chat_id = msg.get("chat", {}).get("id")
                 text = msg.get("text", "").strip()
@@ -149,16 +159,17 @@ def run_telegram_bot():
                 if not chat_id or not text:
                     continue
 
-                print(f"📩 [{sender}]: {text}")
+                print(f"📩 [{sender} | chat_id={chat_id}]: {text}")
 
-                # Process commands
+                # Process commands (Level 0 Zero-LLM or Harness Inspection)
                 if text == "/start":
                     reply = handle_start_command()
                 elif text in ["/kpi", "/kpis"]:
+                    agent.classify_and_plan(text, chat_id=str(chat_id))
                     kpis = get_executive_kpis()
                     fin = kpis.get("financial_summary", {})
                     reply = (
-                        "🏛️ *PAINEL EXECUTIVO DE VENDAS NORTHWIND*\n\n"
+                        "🏛️ *PAINEL EXECUTIVO DE VENDAS NORTHWIND (Nível 0 — Zero-LLM)*\n\n"
                         f"💰 *Faturamento Total:* $ {fin.get('total_revenue', 0):,.2f}\n"
                         f"📦 *Total de Pedidos:* {fin.get('total_orders', 0):,}\n"
                         f"🎟️ *Ticket Médio:* $ {fin.get('avg_ticket', 0):,.2f}\n\n"
@@ -167,14 +178,18 @@ def run_telegram_bot():
                         "\n\n_Para relatórios específicos, faça uma pergunta em linguagem natural!_"
                     )
                 elif text in ["/schema", "/tabelas"]:
+                    agent.classify_and_plan(text, chat_id=str(chat_id))
                     schema = get_schema_overview()
                     tables = "\n".join([f"• `{t}`" for t in schema["tables"].keys()])
                     reply = f"🗺️ *Tabelas Disponíveis na Northwind:*\n\n{tables}"
+                elif text in ["/harness", "/plano"]:
+                    plan = agent.get_last_routing_plan(chat_id=str(chat_id))
+                    reply = f"🧭 *Plano de Roteamento do Orquestrador (Harness):*\n```json\n{json.dumps(plan, indent=2, ensure_ascii=False)}\n```"
                 elif text in ["/help", "/ajuda"]:
                     reply = handle_help_command()
                 else:
-                    # Let the Gemini agent answer
-                    reply = agent.ask(text)
+                    # Let the Gemini Harness agent answer with isolated chat_id state
+                    reply = agent.ask(text, chat_id=str(chat_id))
 
                 send_telegram_message(token, chat_id, reply)
                 print(f"📤 Resposta enviada com sucesso para {sender}.")
