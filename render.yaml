@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: openclaw-northwind-bot
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-flash-latest
+      - key: TELEGRAM_WEBHOOK_SECRET
+        generateValue: true
+      - key: AUTO_SET_WEBHOOK
+        value: "1"

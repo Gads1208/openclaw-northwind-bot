@@ -1,21 +1,21 @@
 # 🏛️ OpenClaw Northwind Telegram Bot
 
-> **Agente de IA Autônomo para Business Intelligence e Análise de Dados no Telegram**, construído com a arquitetura de habilidades do **OpenClaw**, cérebro **Google Gemini (1.5 Pro/Flash)** e integrado à base de dados relacional **Northwind**.
+> **Agente de IA Autônomo para Business Intelligence e Análise de Dados no Telegram**, construído com o **Harness Cognitivo Gemini 4**, arquitetura de habilidades do **OpenClaw**, **Webhook 24/7 (Vercel / Render)** e integração segura à base relacional **Northwind**.
 
 ![Python](https://img.shields.io/badge/Python-3.11%2B-blue?logo=python)
-![Telegram](https://img.shields.io/badge/Telegram-Bot%20API-2CA5E0?logo=telegram)
-![Google Gemini](https://img.shields.io/badge/Google-Gemini%201.5-8E75C2?logo=googlegemini)
+![Telegram](https://img.shields.io/badge/Telegram-Webhook%20%2F%20Polling-2CA5E0?logo=telegram)
+![Google Gemini](https://img.shields.io/badge/Google-Gemini%20Latest-8E75C2?logo=googlegemini)
 ![OpenClaw](https://img.shields.io/badge/OpenClaw-Agent%20Skill-00c853)
 ![SQLite](https://img.shields.io/badge/Database-SQLite%20%2F%20Postgres-003B57?logo=sqlite)
-![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker)
+![Vercel](https://img.shields.io/badge/Deploy-Vercel%20%7C%20Render%20%7C%20Docker-000000?logo=vercel)
 
 ---
 
 ## 📌 Visão Geral do Projeto
 
-Este projeto implementa um **Consultor Executivo e Analista de Dados Virtual** para a tradicional distribuidora *Northwind Trading Co.*. Stakeholders, gerentes de vendas e executivos podem interagir diretamente pelo **Telegram** fazendo perguntas estratégicas em linguagem natural.
+Este projeto implementa um **Consultor Executivo e Analista de Dados Virtual** para a distribuidora *Northwind Trading Co.*. Gestores e analistas interagem diretamente pelo **Telegram** fazendo perguntas de negócios em linguagem natural.
 
-O agente traduz perguntas de negócio em consultas SQL seguras, computa métricas financeiras consolidadas (receita, ticket médio, margens de desconto), analisa estoques críticos e entrega respostas sintetizadas com tabelas monoespaçadas e insights acionáveis.
+O agente traduz perguntas em consultas SQL `SELECT` seguras, computa métricas financeiras consolidadas (receita líquida com desconto, ticket médio, rankings), monitora estoques críticos e garante resposta mesmo em caso de indisponibilidade temporária da API de IA (contingência determinística Nível 0).
 
 ---
 
@@ -28,28 +28,25 @@ flowchart TD
     end
 
     subgraph Executores
-        TelegramAPI <-->|Long Polling / Webhook| BotRunner[🚀 Bot Runner / Bridge: bot.py]
-        TelegramAPI <-->|OpenClaw Channel| OpenClawGateway[🦅 OpenClaw Gateway Service]
+        TelegramAPI <-->|HTTPS Webhook 24/7| VercelOrRender[🌐 Vercel Serverless / Render HTTP]
+        TelegramAPI <-->|Long Polling Local| BotRunner[🚀 Bot Runner: bot.py]
     end
 
-    subgraph Cérebro de IA
-        BotRunner <-->|Function Calling| Gemini[🧠 Google Gemini 1.5 Pro / Flash]
-        OpenClawGateway <-->|Tool Calling / Exec| Gemini
+    subgraph Harness Cognitivo
+        VercelOrRender --> Router[🧭 Roteador Gemini 4 + Circuit Breaker]
+        BotRunner --> Router
+        Router <-->|Function Calling + Fallback| Gemini[🧠 Google Gemini API]
+        Router -->|Contingência Nível 0| Fallback[⚡ Resposta Determinística Local]
     end
 
     subgraph OpenClaw Skill: northwind-bi
-        BotRunner --> ToolSQL[🛡️ Safe SQL Executor]
-        BotRunner --> ToolKPI[📊 Executive KPIs Engine]
-        BotRunner --> ToolSchema[🗺️ Schema Inspector]
-        
-        OpenClawGateway --> SkillMD[📄 SKILL.md]
-        SkillMD --> ToolSQL
-        SkillMD --> ToolKPI
-        SkillMD --> ToolSchema
+        Router --> ToolSQL[🛡️ Safe SQL Executor]
+        Router --> ToolKPI[📊 Executive KPIs Engine]
+        Router --> ToolSchema[🗺️ Schema Inspector]
     end
 
     subgraph Camada de Dados
-        ToolSQL --> DB[(🗄️ Northwind SQLite / PostgreSQL)]
+        ToolSQL --> DB[(🗄️ Northwind SQLite Read-Only / Postgres)]
         ToolKPI --> DB
         ToolSchema --> DB
     end
@@ -59,23 +56,20 @@ flowchart TD
 
 ## ✨ Principais Diferenciais Técnicos
 
-1. **Camada de Segurança SQL Anti-Injeção e Imutabilidade:**
-   - Validador rigoroso com expressões regulares e análise sintática (`src/tools.py`).
-   - Bloqueio estrito de qualquer tentativa de mutação de dados (`DROP`, `DELETE`, `UPDATE`, `INSERT`, `ALTER`, `TRUNCATE`, etc.).
-   - Proteção contra *query stacking* (injeção de comandos após `;`) e truques de comentários SQL.
-   - Limitação inteligente de paginação para nunca exceder o limite de caracteres do Telegram (4.096 caracteres).
+1. **Roteamento Cognitivo (Harness Gemini 4) & Resiliência de Modelos:**
+   - **Downgrade by Default:** Comandos `/kpi` e `/schema` rodam em **Nível 0 (Zero-LLM)**; perguntas simples usam `gemini-4-hydrogen` (`gemini-flash-lite-latest`), agregações usam `gemini-4-neon` (`gemini-flash-latest`) e análises estratégicas usam `gemini-4-argon` (`gemini-pro-latest`).
+   - **Circuit Breaker:** Se uma query SQL falhar, o agente escala automaticamente para o próximo tier com *Post-Tool Hint* corretivo.
+   - **Fallback Multi-Modelo + Autodescoberta:** Em erros HTTP (`400`, `404`, `429`, `5xx`), testa a cadeia de modelos ativos e, se necessário, consulta `GET /v1beta/models`. Se toda a API externa estiver fora do ar ou sem cota, responde imediatamente com dados reais locais do banco Northwind (Contingência Nível 0).
+   - **Isolamento por `chat_id` & Deduplicação:** Histórico isolado por conversa e proteção FIFO contra reprocessamento de `update_id`.
 
-2. **OpenClaw Skill Specification (`skills/northwind-bi/SKILL.md`):**
-   - Habilidade modular em conformidade com o padrão oficial do OpenClaw.
-   - Contrato YAML frontmatter, regras financeiras da Northwind e scripts de execução CLI (`tools/query_db.py`, `tools/kpis.py`).
+2. **Camada de Segurança SQL Anti-Injeção e Read-Only:**
+   - Validador rigoroso (`src/tools.py`) que bloqueia DDL/DML (`DROP`, `DELETE`, `UPDATE`, `INSERT`, `ALTER`, `TRUNCATE`, etc.) e *query stacking* (`;`).
+   - Conexão SQLite aberta em modo somente leitura (`mode=ro`), compatível com ambientes serverless read-only (bootstrap automático em `/tmp/northwind.db` na Vercel).
+   - Fragmentação automática de mensagens acima de 4.000 caracteres para nunca violar o limite do Telegram (4.096 chars).
 
-3. **Arquitetura Resiliente & Zero-Dependencies Core:**
-   - O núcleo do bot e das ferramentas utiliza a biblioteca padrão do Python (`sqlite3`, `urllib.request`, `json`, `re`).
-   - Funciona imediatamente em qualquer ambiente Python moderno sem necessidade de compilar pacotes externos.
-
-4. **Dual-Mode de Execução:**
-   - **Modo Telegram 24/7:** Conexão contínua com a API do Telegram.
-   - **Modo Console Interativo (`--cli`):** Permite simular e conversar com o agente direto pelo terminal sem precisar de token de bot.
+3. **Zero-Dependencies Core & Multi-Modo:**
+   - Núcleo 100% biblioteca padrão do Python (`sqlite3`, `urllib.request`, `http.server`, `json`, `re`).
+   - Suporte nativo a **Webhook 24/7 na Vercel (sem hibernar)**, **Webhook + `/health` no Render/Docker**, **Long Polling local** e **Console CLI (`--cli`)**.
 
 ---
 
@@ -83,8 +77,10 @@ flowchart TD
 
 ```text
 openclaw-northwind-bot/
+├── api/
+│   └── webhook.py                   # Serverless Function Vercel (GET /health | POST /webhook)
 ├── data/
-│   └── northwind.db                 # Base SQLite oficial (16k+ pedidos, 77 produtos, 93 clientes)
+│   └── northwind.db                 # Base SQLite oficial (baixada via setup_db.py ou bootstrap /tmp)
 ├── skills/
 │   └── northwind-bi/
 │       ├── SKILL.md                 # Especificação da habilidade OpenClaw
@@ -92,105 +88,108 @@ openclaw-northwind-bot/
 │           ├── query_db.py          # Script CLI de consulta SQL
 │           └── kpis.py              # Script CLI de relatório executivo
 ├── src/
-│   ├── database.py                  # Conexão com SQLite / PostgreSQL
+│   ├── database.py                  # Conexão SQLite read-only (com bootstrap /tmp) / PostgreSQL
 │   ├── tools.py                     # Motor de KPIs, validador de segurança e formatação
-│   └── agent.py                     # Cérebro autônomo com Google Gemini Function Calling
+│   └── agent.py                     # Harness Cognitivo Gemini com fallback multi-modelo
 ├── tests/
-│   └── test_tools.py                # Suíte de testes unitários automatizados
+│   ├── test_tools.py                # Testes unitários de SQL, KPIs e roteamento Harness
+│   └── test_bot_webhook.py          # Testes de Webhook HTTP, fallback, chunking e deduplicação
 ├── scripts/
-│   └── setup_db.py                  # Verificador e inicializador do banco
-├── bot.py                           # Executável do Telegram Bot e Console Interativo
-├── openclaw.json.example            # Template de configuração para o OpenClaw Gateway
-├── Dockerfile                       # Containerização para deploy em nuvem
+│   └── setup_db.py                  # Verificador e inicializador do banco SQLite
+├── bot.py                           # Runner principal (Webhook HTTP, Long Polling e --cli)
+├── vercel.json                      # Rotas e configuração da Serverless Function na Vercel
+├── render.yaml                      # Blueprint de deploy 24/7 no Render (Docker + /health)
+├── Dockerfile                       # Containerização leve (Python 3.11-slim)
 ├── docker-compose.yml               # Orquestração local em 1 comando
-├── requirements.txt                 # Dependências opcionais para produção
-└── .env.example                     # Variáveis de ambiente
+└── .env.example                     # Template de variáveis de ambiente
 ```
 
 ---
 
-## 🚀 Como Executar
+## ☁️ Deploy 24/7 na Nuvem (Sem Depender do PC Ligado)
 
-### 1. Clonar e Inicializar o Banco
+### Opção 1 (Recomendada): Vercel Serverless Webhook — Grátis e Sem Hibernar
+
+A Vercel acorda a função `api/webhook.py` instantaneamente a cada mensagem enviada ao Telegram (sem o sleep de 15 minutos do plano gratuito do Render).
+
+1. Acesse [vercel.com](https://vercel.com), clique em **Add New Project** e importe `Gads1208/openclaw-northwind-bot`.
+2. Em **Environment Variables**, configure:
+   - `TELEGRAM_BOT_TOKEN` = seu token do `@BotFather`
+   - `GEMINI_API_KEY` = sua chave do Google AI Studio
+   - `GEMINI_MODEL` = `gemini-flash-latest`
+   - `TELEGRAM_WEBHOOK_SECRET` = uma senha aleatória (ex: `northwind_prod_2026_secret`)
+3. Faça o **Deploy** e teste o health check em:
+   `https://SEU-PROJETO.vercel.app/health`
+4. Registre o Webhook no Telegram (execute 1 única vez no seu terminal):
+   ```bash
+   TELEGRAM_WEBHOOK_SECRET="mesma_senha_da_vercel" \
+   python3 bot.py --set-webhook https://SEU-PROJETO.vercel.app/webhook
+   ```
+   Pronto! Seu bot responderá no Telegram 24h por dia mesmo com o computador desligado.
+
+### Opção 2: Render Web Service (Docker + Auto-Webhook)
+
+1. No [Render](https://render.com), crie um **Blueprint** apontando para este repositório (o arquivo `render.yaml` é detectado automaticamente).
+2. Preencha `TELEGRAM_BOT_TOKEN` e `GEMINI_API_KEY` no painel do Render.
+3. Ao subir, o `bot.py` detecta `RENDER_EXTERNAL_URL` automaticamente, inicia o servidor HTTP em `0.0.0.0:$PORT` (`/health` + `/webhook`) e registra o Webhook no Telegram.
+
+---
+
+## 🚀 Como Executar Localmente
+
+### 1. Inicializar o Banco e Configurar `.env`
 
 ```bash
 cd /home/pichau/Portifolio/openclaw-northwind-bot
-
-# Inicializa e valida a integridade do banco SQLite (13 tabelas, 16k+ pedidos)
 python3 scripts/setup_db.py
-```
-
-### 2. Configurar as Chaves de Acesso (`.env`)
-
-Crie seu arquivo `.env` a partir do modelo:
-```bash
 cp .env.example .env
 ```
 
-Edite o `.env` e preencha suas chaves:
-```env
-TELEGRAM_BOT_TOKEN=seu_token_aqui_do_botfather
-GEMINI_API_KEY=sua_chave_gratuita_do_google_ai_studio
-```
+Preencha `TELEGRAM_BOT_TOKEN` e `GEMINI_API_KEY` no `.env`.
 
-> 🔑 **Onde obter as chaves gratuitas:**
-> - **Telegram Token:** Abra o Telegram, converse com o [@BotFather](https://t.me/botfather), envie `/newbot` e copie o token gerado.
-> - **Google Gemini Key:** Acesse [Google AI Studio](https://aistudio.google.com/) e crie uma chave gratuita para o modelo `gemini-1.5-flash`.
+### 2. Modos de Execução Local
 
----
-
-### 3. Modos de Inicialização
-
-#### Opção A: Executar o Bot no Telegram (Recomendado)
-```bash
-python3 bot.py
-```
-O bot iniciará a escuta ativa via Telegram Bot API. Basta abrir o Telegram e enviar uma mensagem!
-
-#### Opção B: Teste Interativo no Terminal (Sem precisar de Telegram)
-```bash
-python3 bot.py --cli
-```
-Você poderá conversar com o agente diretamente pelo terminal do Linux/WSL.
-
-#### Opção C: Usando com o OpenClaw Gateway
-Se você tiver o daemon do OpenClaw instalado:
-```bash
-# Linka a habilidade ao OpenClaw
-openclaw skills link ./skills/northwind-bi
-
-# Conecta o canal do Telegram
-openclaw channels add --channel telegram --token SEU_TOKEN
-
-# Inicia o agente
-openclaw gateway start
-```
-
-#### Opção D: Executar com Docker
-```bash
-docker compose up -d
-```
+- **Telegram Long Polling** (limpa qualquer webhook anterior automaticamente para evitar `409 Conflict`):
+  ```bash
+  python3 bot.py
+  ```
+- **Servidor Webhook Local** (útil para testar com túnel HTTPS/ngrok):
+  ```bash
+  PORT=8080 python3 bot.py --webhook
+  ```
+- **Console Interativo no Terminal** (sem precisar de Telegram):
+  ```bash
+  python3 bot.py --cli
+  ```
+- **Gerenciar Webhook via CLI:**
+  ```bash
+  python3 bot.py --set-webhook https://SEU-DOMINIO/webhook
+  python3 bot.py --delete-webhook
+  ```
+- **Docker Compose:**
+  ```bash
+  docker compose up -d --build
+  ```
 
 ---
 
-## 💬 Exemplos de Perguntas para o Agente
+## 💬 Comandos e Exemplos de Perguntas
 
-| Categoria | Pergunta de Exemplo | Ação do Agente |
-| :--- | :--- | :--- |
-| **Executivo** | `/kpi` ou *"Qual o faturamento geral da empresa?"* | Executa `get_executive_kpis` e retorna receita, pedidos e ticket médio. |
-| **Vendas** | *"Quais foram os 5 produtos mais vendidos em valor total?"* | Gera query agregando `Order Details` por receita líquida com desconto. |
-| **Clientes** | *"Mostre nossos 5 clientes mais valiosos e seus países."* | Cruza `Orders`, `Customers` e `Order Details` com ordenação decrescente. |
-| **Estoque** | *"Temos algum produto com estoque zerado ou abaixo do ponto de reposição?"* | Identifica itens críticos (`UnitsInStock <= ReorderLevel`). |
-| **Equipe** | *"Quem é o vendedor com maior volume de pedidos fechados?"* | Agrupa por `Employees` e calcula total de vendas e ticket médio individual. |
-| **Schema** | `/schema` ou *"Quais tabelas existem no banco?"* | Retorna a estrutura relacional completa e colunas da Northwind. |
+| Comando / Pergunta | Comportamento |
+| :--- | :--- |
+| `/kpi` | Painel Executivo instantâneo (Nível 0 — Zero-LLM) |
+| `/schema` | Lista todas as tabelas da Northwind (Nível 0 — Zero-LLM) |
+| `/harness` | Exibe o JSON de roteamento cognitivo, modelo usado e latência |
+| *"Quais são os 5 clientes que mais compraram?"* | Gera SQL agregando `Orders`, `Customers` e `Order Details` |
+| *"Existe algum produto com estoque zerado ou crítico?"* | Identifica itens onde `UnitsInStock <= ReorderLevel` |
+| *"Por que houve anomalia na margem anual?"* | Escala para `gemini-4-argon` com análise multi-etapa |
 
 ---
 
 ## 🧪 Testes Automatizados
 
-Para executar a suíte de testes unitários e de segurança SQL:
 ```bash
-python3 -m unittest tests/test_tools.py -v
+python3 -m unittest discover -s tests -v
 ```
 
 ---
