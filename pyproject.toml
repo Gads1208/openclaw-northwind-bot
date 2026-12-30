@@ -1,0 +1,9 @@
+[project]
+name = "openclaw-northwind-bot"
+version = "2.0.0"
+description = "OpenClaw Northwind Telegram Bot with Gemini 4 Harness and 24/7 Webhook"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.vercel]
+entrypoint = "api.webhook:handler"

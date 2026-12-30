@@ -1,8 +1,9 @@
 """
 Vercel Serverless Function for 24/7 Free Telegram Bot Hosting (Zero Sleep).
+Configured via pyproject.toml ([tool.vercel] entrypoint = "api.webhook:handler").
 Endpoints:
-  - GET  /health or /api/webhook  -> Health check JSON (DB + Gemini + Telegram config status)
-  - POST /webhook or /api/webhook -> Telegram Webhook receiver (synchronous reply before return)
+  - GET  /, /health, /webhook, /api/webhook -> Health check JSON
+  - POST /, /webhook, /api/webhook          -> Telegram Webhook receiver (synchronous reply)
 """
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import json
 import os
 import sys
 import threading
+import urllib.parse
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler
 from typing import Any, Dict
@@ -45,10 +47,23 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self) -> None:
-        payload = build_health_payload(_AGENT, mode="vercel-webhook")
-        self._send_json(200, payload)
+        path = urllib.parse.urlparse(self.path).path.rstrip("/") or "/"
+        if path == "/favicon.ico":
+            self.send_response(204)
+            self.end_headers()
+            return
+        if path in ("/", "/health", "/webhook", "/api/webhook"):
+            payload = build_health_payload(_AGENT, mode="vercel-webhook")
+            self._send_json(200, payload)
+            return
+        self._send_json(404, {"ok": False, "error": "Not found"})
 
     def do_POST(self) -> None:
+        path = urllib.parse.urlparse(self.path).path.rstrip("/") or "/"
+        if path not in ("/", "/webhook", "/api/webhook"):
+            self._send_json(404, {"ok": False, "error": "Not found"})
+            return
+
         expected_secret = (os.getenv("TELEGRAM_WEBHOOK_SECRET") or "").strip() or None
         received_secret = self.headers.get("X-Telegram-Bot-Api-Secret-Token")
         if not verify_webhook_secret(received_secret, expected_secret):
@@ -76,7 +91,7 @@ class handler(BaseHTTPRequestHandler):
             self._send_json(500, {"ok": False, "error": "TELEGRAM_BOT_TOKEN not configured"})
             return
 
-        # Re-read GEMINI_API_KEY in case environment changed between test runs
+        # Re-read GEMINI_API_KEY in case environment changed between invocations
         if not _AGENT.is_configured():
             _AGENT.api_key = os.getenv("GEMINI_API_KEY")
 

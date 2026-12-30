@@ -5,10 +5,5 @@
       "maxDuration": 30,
       "includeFiles": "{bot.py,src/**}"
     }
-  },
-  "rewrites": [
-    { "source": "/", "destination": "/api/webhook" },
-    { "source": "/health", "destination": "/api/webhook" },
-    { "source": "/webhook", "destination": "/api/webhook" }
-  ]
+  }
 }
